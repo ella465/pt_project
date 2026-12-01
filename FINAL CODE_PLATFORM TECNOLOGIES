@@ -1,0 +1,976 @@
+import tkinter as tk
+from tkinter import messagebox, ttk
+
+
+root = tk.Tk()
+root.title("CoreQueue:A CPU Scheduling Simulator")
+root.configure(bg="#E9DDF7")
+
+try:
+    root.state("zoomed")
+except tk.TclError:
+    pass
+
+root.minsize(1050, 700)
+
+
+
+BG = "#E9DDF7"
+PANEL = "#D8C3EF"
+PURPLE = "#8755B2"
+DARK = "#60358D"
+WHITE = "#FFFFFF"
+TEXT = "#241936"
+LIGHT = "#F5EFFB"
+
+
+processes = []
+results = []
+gantt = []
+
+process_count = tk.StringVar(value="0")
+pid_var = tk.StringVar()
+at_var = tk.StringVar()
+bt_var = tk.StringVar()
+priority_var = tk.StringVar()
+
+algorithm_var = tk.StringVar(value="FCFS")
+
+
+style = ttk.Style()
+style.theme_use("clam")
+
+style.configure(
+    "Treeview",
+    background=WHITE,
+    foreground=TEXT,
+    rowheight=24,
+    font=("Arial", 10),
+    fieldbackground=WHITE,
+)
+
+style.configure(
+    "Treeview.Heading",
+    background=PURPLE,
+    foreground=WHITE,
+    font=("Arial", 10, "bold"),
+)
+
+style.map(
+    "Treeview",
+    background=[("selected", "#B99ADD")],
+    foreground=[("selected", TEXT)],
+)
+
+style.configure("TCombobox", padding=5)
+
+
+title_frame = tk.Frame(root, bg=DARK, height=55)
+title_frame.pack(fill="x", side="top")
+title_frame.pack_propagate(False)
+
+tk.Label(
+    title_frame,
+    text="CoreQueue:A CPU Scheduling Simulator",
+    font=("Arial", 22, "bold"),
+    bg=DARK,
+    fg=WHITE,
+).pack(pady=10)
+
+
+top_bar = tk.Frame(root, bg=BG)
+top_bar.pack(fill="x", padx=12, pady=(8, 4))
+
+algorithm_frame = tk.LabelFrame(
+    top_bar,
+    text="CHOOSE ALGORITHM",
+    font=("Arial", 10, "bold"),
+    bg=BG,
+    fg=TEXT,
+    padx=10,
+    pady=6,
+)
+algorithm_frame.pack(side="left", anchor="w")
+
+algorithm_combo = ttk.Combobox(
+    algorithm_frame,
+    textvariable=algorithm_var,
+    state="readonly",
+    width=28,
+    font=("Arial", 10),
+    values=[
+        "FCFS",
+        "SJF (Non-Preemptive)",
+        "SRTF (Preemptive)",
+        "Priority (Non-Preemptive)",
+        "Priority (Preemptive)",
+    ],
+)
+algorithm_combo.pack(padx=4, pady=2)
+
+
+content = tk.Frame(root, bg=BG)
+content.pack(fill="x", padx=12, pady=4)
+
+process_frame = tk.LabelFrame(
+    content,
+    text="PROCESS INFORMATION",
+    font=("Arial", 10, "bold"),
+    bg=BG,
+    fg=TEXT,
+    padx=10,
+    pady=8,
+)
+process_frame.pack(
+    side="left", fill="both", expand=True, padx=(0, 4)
+)
+
+result_frame = tk.LabelFrame(
+    content,
+    text="RESULT",
+    font=("Arial", 10, "bold"),
+    bg=BG,
+    fg=TEXT,
+    padx=8,
+    pady=8,
+)
+result_frame.pack(
+    side="left", fill="both", expand=True, padx=(4, 0)
+)
+
+
+input_frame = tk.Frame(process_frame, bg=BG)
+input_frame.pack(fill="x", pady=4)
+
+
+def create_input(parent, label, variable, width=10):
+    frame = tk.Frame(parent, bg=BG)
+    frame.pack(side="left", padx=4)
+
+    tk.Label(
+        frame,
+        text=label,
+        bg=BG,
+        fg=TEXT,
+        font=("Arial", 8, "bold"),
+    ).pack()
+
+    entry = tk.Entry(
+        frame,
+        textvariable=variable,
+        width=width,
+        font=("Arial", 10),
+        justify="center",
+    )
+    entry.pack(pady=3)
+
+    return frame, entry
+
+
+create_input(
+    input_frame,
+    "NO. OF PROCESSES",
+    process_count,
+)
+
+create_input(
+    input_frame,
+    "PROCESS ID",
+    pid_var,
+)
+
+create_input(
+    input_frame,
+    "ARRIVAL TIME",
+    at_var,
+)
+
+create_input(
+    input_frame,
+    "BURST TIME",
+    bt_var,
+)
+
+priority_container, priority_entry = create_input(
+    input_frame,
+    "PRIORITY",
+    priority_var,
+)
+
+
+process_table = ttk.Treeview(
+    process_frame,
+    show="headings",
+    height=5
+)
+
+process_table.pack(fill="both", expand=True, pady=6)
+
+
+def update_process_table_columns(include_priority):
+    process_table.delete(*process_table.get_children())
+
+    if include_priority:
+        cols = ("PROCESS", "AT", "BT", "Priority")
+    else:
+        cols = ("PROCESS", "AT", "BT")
+
+    process_table.config(columns=cols)
+
+    for col in cols:
+        process_table.heading(col, text=col)
+        process_table.column(
+            col,
+            width=80,
+            anchor="center"
+        )
+
+    for p in processes:
+        if include_priority:
+            values = (
+                p["pid"],
+                p["at"],
+                p["bt"],
+                p["priority"]
+            )
+        else:
+            values = (
+                p["pid"],
+                p["at"],
+                p["bt"]
+            )
+
+        process_table.insert("", "end", values=values)
+
+
+result_table = ttk.Treeview(
+    result_frame,
+    show="headings",
+    height=5
+)
+
+result_table.pack(fill="both", expand=True, pady=6)
+
+
+def update_result_table_columns(include_priority):
+    result_table.delete(*result_table.get_children())
+
+    if include_priority:
+        cols = (
+            "PROCESS", "AT", "BT", "PR",
+            "CT", "TAT", "WT", "RT"
+        )
+    else:
+        cols = (
+            "PROCESS", "AT", "BT",
+            "CT", "TAT", "WT", "RT"
+        )
+
+    result_table.config(columns=cols)
+
+    for col in cols:
+        result_table.heading(col, text=col)
+        result_table.column(
+            col,
+            width=55,
+            minwidth=35,
+            anchor="center"
+        )
+
+
+def update_priority_visibility(event=None):
+    algo = algorithm_var.get()
+    include_priority = "Priority" in algo
+
+    if include_priority:
+        priority_container.pack(side="left", padx=4)
+    else:
+        priority_container.pack_forget()
+        priority_var.set("")
+
+    update_process_table_columns(include_priority)
+    update_result_table_columns(include_priority)
+
+
+algorithm_combo.bind(
+    "<<ComboboxSelected>>",
+    update_priority_visibility
+)
+
+
+def make_button(parent, text, command):
+    return tk.Button(
+        parent,
+        text=text,
+        command=command,
+        bg=PURPLE,
+        fg=WHITE,
+        activebackground=DARK,
+        activeforeground=WHITE,
+        font=("Arial", 9, "bold"),
+        relief="flat",
+        padx=10,
+        pady=5,
+        cursor="hand2",
+    )
+
+
+button_frame = tk.Frame(process_frame, bg=BG)
+button_frame.pack(fill="x", pady=2)
+
+
+def add_process():
+    try:
+        limit = int(process_count.get())
+
+        pid = pid_var.get().strip()
+        at = int(at_var.get())
+        bt = int(bt_var.get())
+
+        algo = algorithm_var.get()
+
+        if limit <= 0:
+            raise ValueError("Enter a valid number of processes.")
+
+        if not pid:
+            raise ValueError("Please enter a Process ID.")
+
+        if any(p["pid"].lower() == pid.lower() for p in processes):
+            raise ValueError("Process ID already exists.")
+
+        if at < 0:
+            raise ValueError("Arrival Time must be 0 or higher.")
+
+        if bt <= 0:
+            raise ValueError("Burst Time must be greater than 0.")
+
+        if len(processes) >= limit:
+            messagebox.showwarning(
+                "Process Limit",
+                "You have reached the process limit."
+            )
+            return
+
+        if "Priority" in algo:
+            if not priority_var.get().strip():
+                raise ValueError("Please enter a Priority value.")
+
+            priority = int(priority_var.get())
+
+            if priority < 0:
+                raise ValueError("Priority must be 0 or higher.")
+        else:
+            priority = 0
+
+        processes.append({
+            "pid": pid,
+            "at": at,
+            "bt": bt,
+            "priority": priority,
+            "order": len(processes),
+        })
+
+        update_process_table_columns(
+            "Priority" in algo
+        )
+
+        pid_var.set("")
+        at_var.set("")
+        bt_var.set("")
+        priority_var.set("")
+
+    except ValueError as e:
+        messagebox.showerror("Invalid Input", str(e))
+
+
+def delete_process():
+    selected = process_table.selection()
+
+    if not selected:
+        messagebox.showwarning(
+            "Warning",
+            "Please select a process first."
+        )
+        return
+
+    item = selected[0]
+    values = process_table.item(item, "values")
+    pid = values[0]
+
+    processes[:] = [
+        p for p in processes
+        if p["pid"] != pid
+    ]
+
+    for i, p in enumerate(processes):
+        p["order"] = i
+
+    update_process_table_columns(
+        "Priority" in algorithm_var.get()
+    )
+
+
+gantt_frame = tk.LabelFrame(
+    root,
+    text="GANTT CHART",
+    font=("Arial", 10, "bold"),
+    bg=BG,
+    fg=TEXT,
+    padx=10,
+    pady=4,
+)
+
+gantt_frame.pack(fill="x", padx=12, pady=4)
+
+gantt_canvas = tk.Canvas(
+    gantt_frame,
+    height=75,
+    bg=WHITE,
+    highlightthickness=0
+)
+
+gantt_scroll = ttk.Scrollbar(
+    gantt_frame,
+    orient="horizontal",
+    command=gantt_canvas.xview
+)
+
+gantt_canvas.configure(
+    xscrollcommand=gantt_scroll.set
+)
+
+gantt_canvas.pack(fill="x")
+gantt_scroll.pack(fill="x")
+
+
+def add_segment(segments, pid, start, end):
+    if start >= end:
+        return
+
+    if (
+        segments
+        and segments[-1]["pid"] == pid
+        and segments[-1]["end"] == start
+    ):
+        segments[-1]["end"] = end
+    else:
+        segments.append({
+            "pid": pid,
+            "start": start,
+            "end": end
+        })
+
+
+def draw_gantt(segments):
+    gantt_canvas.delete("all")
+
+    if not segments:
+        return
+
+    scale = 65
+    start_x = 30
+    y1 = 12
+    y2 = 45
+
+    colors = [
+        "#C9A7E8",
+        "#A88AD1",
+        "#D8B4E2",
+        "#B8A1DB",
+        "#D5C2EF"
+    ]
+
+    process_colors = {}
+
+    for segment in segments:
+        pid = segment["pid"]
+        start = segment["start"]
+        end = segment["end"]
+
+        x1 = start_x + start * scale
+        x2 = start_x + end * scale
+
+        if pid == "IDLE":
+            color = "#E0E0E0"
+        else:
+            if pid not in process_colors:
+                process_colors[pid] = colors[
+                    len(process_colors) % len(colors)
+                ]
+
+            color = process_colors[pid]
+
+        gantt_canvas.create_rectangle(
+            x1, y1, x2, y2,
+            fill=color,
+            outline=DARK,
+            width=1
+        )
+
+        gantt_canvas.create_text(
+            (x1 + x2) / 2,
+            (y1 + y2) / 2,
+            text=pid,
+            font=("Arial", 9, "bold"),
+            fill=TEXT,
+        )
+
+        gantt_canvas.create_text(
+            x1, 58,
+            text=str(start),
+            font=("Arial", 8),
+            fill=TEXT
+        )
+
+    final_time = segments[-1]["end"]
+
+    gantt_canvas.create_text(
+        start_x + final_time * scale,
+        58,
+        text=str(final_time),
+        font=("Arial", 8),
+        fill=TEXT,
+    )
+
+    gantt_canvas.configure(
+        scrollregion=(
+            0, 0,
+            start_x + final_time * scale + 40,
+            75
+        )
+    )
+
+
+def simulate(data, algorithm):
+
+    remaining = {
+        p["pid"]: p["bt"]
+        for p in data
+    }
+
+    first_start = {}
+    completion = {}
+    segments = []
+
+    current_time = 0
+    completed = 0
+    total = len(data)
+
+    preemptive = algorithm in [
+        "SRTF (Preemptive)",
+        "Priority (Preemptive)"
+    ]
+
+    while completed < total:
+
+        available = [
+            p for p in data
+            if p["at"] <= current_time
+            and remaining[p["pid"]] > 0
+        ]
+
+        if not available:
+            next_time = min(
+                p["at"] for p in data
+                if remaining[p["pid"]] > 0
+            )
+
+            add_segment(
+                segments,
+                "IDLE",
+                current_time,
+                next_time
+            )
+
+            current_time = next_time
+            continue
+
+        if algorithm == "FCFS":
+            selected = min(
+                available,
+                key=lambda p: (
+                    p["at"],
+                    p["order"]
+                )
+            )
+
+        elif algorithm == "SJF (Non-Preemptive)":
+            selected = min(
+                available,
+                key=lambda p: (
+                    p["bt"],
+                    p["at"],
+                    p["order"]
+                )
+            )
+
+        elif algorithm == "SRTF (Preemptive)":
+            selected = min(
+                available,
+                key=lambda p: (
+                    remaining[p["pid"]],
+                    p["at"],
+                    p["order"]
+                )
+            )
+
+        elif algorithm == "Priority (Preemptive)":
+            selected = min(
+                available,
+                key=lambda p: (
+                    p["priority"],
+                    p["at"],
+                    p["order"]
+                )
+            )
+
+        else:
+            selected = min(
+                available,
+                key=lambda p: (
+                    p["priority"],
+                    p["at"],
+                    p["order"]
+                )
+            )
+
+        pid = selected["pid"]
+
+        if pid not in first_start:
+            first_start[pid] = current_time
+
+        if not preemptive:
+            start = current_time
+            end = current_time + remaining[pid]
+
+            add_segment(
+                segments,
+                pid,
+                start,
+                end
+            )
+
+            current_time = end
+            remaining[pid] = 0
+            completion[pid] = current_time
+            completed += 1
+
+        else:
+            start = current_time
+            end = current_time + 1
+
+            add_segment(
+                segments,
+                pid,
+                start,
+                end
+            )
+
+            remaining[pid] -= 1
+            current_time += 1
+
+            if remaining[pid] == 0:
+                completion[pid] = current_time
+                completed += 1
+
+    output = []
+
+    for p in data:
+        pid = p["pid"]
+
+        ct = completion[pid]
+        tat = ct - p["at"]
+        wt = tat - p["bt"]
+        rt = first_start[pid] - p["at"]
+
+        output.append({
+            "pid": pid,
+            "at": p["at"],
+            "bt": p["bt"],
+            "priority": p["priority"],
+            "ct": ct,
+            "tat": tat,
+            "wt": wt,
+            "rt": rt,
+        })
+
+    return output, segments
+
+
+def get_averages(data):
+    total = len(data)
+
+    return {
+        "ct": sum(p["ct"] for p in data) / total,
+        "tat": sum(p["tat"] for p in data) / total,
+        "wt": sum(p["wt"] for p in data) / total,
+        "rt": sum(p["rt"] for p in data) / total,
+    }
+
+
+# DISPLAY RESULTS
+def display_results(data, algorithm):
+
+    result_table.delete(
+        *result_table.get_children()
+    )
+
+    include_prio = "Priority" in algorithm
+
+    for p in data:
+
+        if include_prio:
+            values = (
+                p["pid"],
+                p["at"],
+                p["bt"],
+                p["priority"],
+                p["ct"],
+                p["tat"],
+                p["wt"],
+                p["rt"],
+            )
+        else:
+            values = (
+                p["pid"],
+                p["at"],
+                p["bt"],
+                p["ct"],
+                p["tat"],
+                p["wt"],
+                p["rt"],
+            )
+
+        result_table.insert(
+            "",
+            "end",
+            values=values
+        )
+
+
+bottom_frame = tk.Frame(root, bg=BG)
+bottom_frame.pack(
+    fill="x",
+    padx=12,
+    pady=(2, 12)
+)
+
+average_frame = tk.LabelFrame(
+    bottom_frame,
+    text="AVERAGE RESULTS",
+    font=("Arial", 10, "bold"),
+    bg=BG,
+    fg=TEXT,
+    padx=10,
+    pady=6,
+)
+
+average_frame.pack(
+    side="left",
+    fill="both",
+    expand=True,
+    padx=(0, 4)
+)
+
+average_label = tk.Label(
+    average_frame,
+    text=(
+        "Average CT: 0.00\n"
+        "Average TAT: 0.00\n"
+        "Average WT: 0.00\n"
+        "Average RT: 0.00"
+    ),
+    bg=BG,
+    fg=DARK,
+    font=("Arial", 9, "bold"),
+    justify="left",
+)
+
+average_label.pack(
+    anchor="w",
+    pady=4
+)
+
+
+comparison_frame = tk.LabelFrame(
+    bottom_frame,
+    text="SHORT COMPARISON",
+    font=("Arial", 10, "bold"),
+    bg=BG,
+    fg=TEXT,
+    padx=10,
+    pady=6,
+)
+
+comparison_frame.pack(
+    side="left",
+    fill="both",
+    expand=True,
+    padx=(4, 0)
+)
+
+comparison_columns = (
+    "Algorithm",
+    "Avg CT",
+    "Avg TAT",
+    "Avg WT",
+    "Avg RT"
+)
+
+comparison_table = ttk.Treeview(
+    comparison_frame,
+    columns=comparison_columns,
+    show="headings",
+    height=3
+)
+
+for col in comparison_columns:
+    comparison_table.heading(col, text=col)
+
+    comparison_table.column(
+        col,
+        anchor="center",
+        width=100 if col == "Algorithm" else 65
+    )
+
+comparison_table.pack(fill="x")
+
+
+# RUN SIMULATION
+def run_simulation():
+    global results, gantt
+
+    if not processes:
+        messagebox.showwarning(
+            "No Processes",
+            "Please add processes first."
+        )
+        return
+
+    algorithm = algorithm_var.get()
+
+    results, gantt = simulate(
+        processes,
+        algorithm
+    )
+
+    update_result_table_columns(
+        "Priority" in algorithm
+    )
+
+    display_results(
+        results,
+        algorithm
+    )
+
+    draw_gantt(gantt)
+
+    averages = get_averages(results)
+
+    average_label.config(
+        text=(
+            f"Algorithm: {algorithm}\n"
+            f"Average CT: {averages['ct']:.2f}\n"
+            f"Average TAT: {averages['tat']:.2f}\n"
+            f"Average WT: {averages['wt']:.2f}\n"
+            f"Average RT: {averages['rt']:.2f}"
+        )
+    )
+
+    algorithms = [
+        "FCFS",
+        "SJF (Non-Preemptive)",
+        "SRTF (Preemptive)",
+        "Priority (Non-Preemptive)",
+        "Priority (Preemptive)",
+    ]
+
+    comparison_table.delete(
+        *comparison_table.get_children()
+    )
+
+    for algo in algorithms:
+
+        result, _ = simulate(
+            processes,
+            algo
+        )
+
+        avg = get_averages(result)
+
+        comparison_table.insert(
+            "",
+            "end",
+            values=(
+                algo,
+                f"{avg['ct']:.2f}",
+                f"{avg['tat']:.2f}",
+                f"{avg['wt']:.2f}",
+                f"{avg['rt']:.2f}",
+            )
+        )
+
+
+def reset_all():
+
+    processes.clear()
+
+    process_table.delete(
+        *process_table.get_children()
+    )
+
+    result_table.delete(
+        *result_table.get_children()
+    )
+
+    comparison_table.delete(
+        *comparison_table.get_children()
+    )
+
+    gantt_canvas.delete("all")
+
+    pid_var.set("")
+    at_var.set("")
+    bt_var.set("")
+    priority_var.set("")
+    process_count.set("0")
+
+    average_label.config(
+        text=(
+            "Average CT: 0.00\n"
+            "Average TAT: 0.00\n"
+            "Average WT: 0.00\n"
+            "Average RT: 0.00"
+        )
+    )
+
+
+# BUTTONS
+make_button(
+    button_frame,
+    "Add Process",
+    add_process
+).pack(side="left", padx=2)
+
+make_button(
+    button_frame,
+    "Delete Selected",
+    delete_process
+).pack(side="left", padx=2)
+
+make_button(
+    button_frame,
+    "Run Simulation",
+    run_simulation
+).pack(side="left", padx=2)
+
+make_button(
+    button_frame,
+    "Reset",
+    reset_all
+).pack(side="left", padx=2)
+
+
+update_priority_visibility()
+
+root.mainloop()
